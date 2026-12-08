@@ -8,6 +8,8 @@ decrypt the same file in the browser.
 
 import base64
 import gzip
+import hashlib
+import hmac
 import json
 import os
 
@@ -46,9 +48,23 @@ def read_file(path: str, passphrase: str, default=None):
         return decrypt(json.load(f), passphrase)
 
 
-def write_file(path: str, obj, passphrase: str) -> None:
+def write_file(path: str, obj, passphrase: str, extra: dict | None = None) -> None:
+    """Encrypt obj to path. `extra` adds plaintext fields to the envelope (never secrets)."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(encrypt(obj, passphrase), f)
+        json.dump({**encrypt(obj, passphrase), **(extra or {})}, f)
     os.replace(tmp, path)
+
+
+REFRESH_CONTEXT = b"swole-refresh-v1"
+
+
+def refresh_proof(passphrase: str) -> str:
+    """What the dashboard sends to ask for a sync: derived from the passphrase, useless for decrypting."""
+    return hmac.new(passphrase.encode("utf-8"), REFRESH_CONTEXT, hashlib.sha256).hexdigest()
+
+
+def refresh_check(passphrase: str) -> str:
+    """Stored in the public envelope; the refresh function accepts a proof whose SHA-256 matches it."""
+    return hashlib.sha256(refresh_proof(passphrase).encode("ascii")).hexdigest()

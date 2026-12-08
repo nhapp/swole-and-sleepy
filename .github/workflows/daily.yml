@@ -2,10 +2,10 @@ name: Daily swole sync
 
 on:
   schedule:
-    # Four runs a day (UTC): ~7am, noon, 5pm and 9pm Pacific (an hour later in summer), so today's
-    # food and workouts show up. The 7am run carries last night's sleep and this morning's readiness.
-    - cron: "17 15,20 * * *"
-    - cron: "17 1,5 * * *"
+    # Every 2 hours. GitHub runs schedules on a best-effort basis and often skips or delays them,
+    # so asking often keeps the gaps short. A run with no new data saves only site/status.json.
+    # The dashboard's Refresh button can also start a run on demand (api/refresh.js).
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       probe:

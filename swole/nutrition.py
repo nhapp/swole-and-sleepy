@@ -83,7 +83,8 @@ def main(argv: list[str]) -> int:
     today = date.fromisoformat(meta["today"]) if meta.get("today") else date.today()
     for k in ("days", "activities", "body"):
         store["raw"].setdefault(k, {})
-    crypto.write_file(run.DATA_PATH, run.build(store, cfg, status, today), pw)
+    crypto.write_file(run.DATA_PATH, run.build(store, cfg, status, today), pw,
+                      extra={"refresh_check": crypto.refresh_check(pw)})
     span = f"{min(days)} to {max(days)}" if days else "no rows"
     print(f"Imported {len(days)} days ({span}) into {run.DATA_PATH}. Commit and push site/data.enc.json.")
     return 0

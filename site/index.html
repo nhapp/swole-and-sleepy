@@ -79,6 +79,13 @@ a { color: var(--accent); }
 .src { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line);
   border-radius: 999px; background: var(--surface); font-size: 12.5px; color: var(--ink-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.topright { display: grid; gap: 8px; justify-items: end; min-width: 0; }
+@media (max-width: 700px) { .topright { justify-items: start; } }
+.refresh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.refreshbtn { border: 1px solid var(--accent); background: var(--surface); color: var(--accent); border-radius: 999px;
+  padding: 6px 14px; min-height: 34px; font-weight: 600; font-size: 13px; }
+.refreshbtn:disabled { opacity: .6; cursor: progress; }
+.refreshmsg { font-size: 12.5px; color: var(--muted); }
 
 /* Today's call */
 .call { display: grid; grid-template-columns: auto 1fr; gap: 6px 22px; align-items: center; padding: 22px 24px;
@@ -212,7 +219,13 @@ th { font: 500 11px var(--font-data); text-transform: uppercase; letter-spacing:
       <img class="logo" src="favicon.svg" width="34" height="34" alt="">
       <div><h1>Swole &amp; Sleepy</h1><div class="tagline">How fit, how tired, and what to do about it today</div></div>
     </div>
-    <div class="sources" id="sources"></div>
+    <div class="topright">
+      <div class="sources" id="sources"></div>
+      <div class="refresh" id="refreshBox" hidden>
+        <button type="button" class="refreshbtn" id="refreshBtn">Refresh</button>
+        <span class="refreshmsg" id="refreshMsg" role="status" aria-live="polite"></span>
+      </div>
+    </div>
   </div>
 
   <div id="lock" class="lock" hidden>
@@ -335,7 +348,8 @@ function renderSources() {
     const state = x.ok ? "good" : x.error === "not set up" ? "info" : "critical";
     const color = x.ok ? "--good" : x.error === "not set up" ? "--muted" : "--critical";
     const name = names[n];
-    const text = x.ok ? `${n === "nutrition" ? (x.via === "garmin" ? "via Garmin" : "imported") : "synced"} ${ago(x.last_success)}` : x.error === "not set up" ? "not connected" : `failed · last ok ${ago(x.last_success)}`;
+    const last = x.ok && CHECKED && (HEART.sources || {})[n] && CHECKED > (x.last_success || "") ? CHECKED : x.last_success;
+    const text = x.ok ? `${n === "nutrition" ? (x.via === "garmin" ? "via Garmin" : "imported") : "synced"} ${ago(last)}` : x.error === "not set up" ? "not connected" : `failed · last ok ${ago(x.last_success)}`;
     return `<span class="src" title="${esc(x.error || "")}"><span class="dot" style="background:var(${color})" aria-hidden="true"></span><b style="font-weight:600;color:var(--ink)">${name}</b> ${text}<span class="sr-only" hidden>${state}</span></span>`;
   }).join("");
 }
@@ -811,7 +825,67 @@ function renderAll() {
   renderCharts();
 }
 
+// ---------- sync status & on-demand refresh ----------
+let PASS = null, CHECKED = null, HEART = {};
+
+async function loadHeartbeat() {
+  try {
+    const r = await fetch("status.json", { cache: "no-store" });
+    if (r.ok) { HEART = await r.json(); CHECKED = HEART.checked_at || null; }
+  } catch {}
+  return CHECKED;
+}
+
+async function refreshProof() {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(PASS), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode("swole-refresh-v1")));
+  return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function refreshNow() {
+  const btn = $("#refreshBtn"), msg = $("#refreshMsg");
+  btn.disabled = true; msg.textContent = "Starting a sync…";
+  try {
+    const before = (await loadHeartbeat()) || "";
+    const res = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proof: await refreshProof() }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msg.textContent = res.status === 501 ? "Refresh needs a one-time setup step (see README)."
+        : res.status === 404 ? "Refresh isn't deployed yet. Try again after the next Vercel deploy."
+        : body.error || `Refresh failed (HTTP ${res.status}).`;
+      return;
+    }
+    msg.textContent = body.status === "already-running" ? "A sync is already running. Waiting for it…" : "Syncing. This usually takes 1–2 minutes…";
+    const oldCt = ENV && ENV.ct;
+    for (let i = 0; i < 28; i++) { // up to ~7 minutes
+      await sleep(15000);
+      const checked = await loadHeartbeat();
+      if (!checked || checked <= before) continue;
+      const r = await fetch("data.enc.json", { cache: "no-store" });
+      const env = r.ok ? await r.json() : null;
+      if (env && env.ct !== oldCt) {
+        ENV = env; DATA = await decrypt(ENV, PASS); renderAll();
+        msg.textContent = "Updated just now.";
+      } else {
+        renderSources();
+        msg.textContent = "Checked just now. No new data since the last sync.";
+      }
+      return;
+    }
+    msg.textContent = "Still syncing. GitHub can be slow; reload in a few minutes.";
+  } catch (e) {
+    msg.textContent = "Couldn't refresh: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ---------- boot ----------
+$("#refreshBtn").addEventListener("click", refreshNow);
 $("#dayPrev").addEventListener("click", () => stepDay(-1));
 $("#dayNext").addEventListener("click", () => stepDay(1));
 $("#call").addEventListener("click", (e) => { if (e.target.closest("#backToday")) selectDay(DATA.meta.today); });
@@ -849,6 +923,9 @@ async function unlock(pass, remember) {
   try { DATA = await decrypt(ENV, pass); }
   catch { throw new Error("That passphrase didn't decrypt your data. Check it matches SWOLE_PASSPHRASE."); }
   if (remember) store.set("hd.pass", pass);
+  PASS = pass;
+  await loadHeartbeat();
+  $("#refreshBox").hidden = false;
   renderAll();
 }
 $("#lockForm").addEventListener("submit", async (e) => {

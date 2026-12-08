@@ -3,6 +3,7 @@
     SWOLE_PASSPHRASE=... python -m swole.run
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -16,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKENS_PATH = os.path.join(ROOT, "state", "tokens.enc.json")
 DATA_PATH = os.path.join(ROOT, "site", "data.enc.json")
 CONFIG_PATH = os.path.join(ROOT, "config.json")
+STATUS_PATH = os.path.join(ROOT, "site", "status.json")
 GARMIN_KEY_ENV = "GARMIN_PERSONAL_API_KEY"
 
 
@@ -207,14 +209,33 @@ def main() -> int:
     today = datetime.now(tz).date()
 
     tokens = crypto.read_file(TOKENS_PATH, pw, default={})
+    tokens_before = json.dumps(tokens, sort_keys=True)
     store = crypto.read_file(DATA_PATH, pw, default={})
+    prev_fp = store.get("meta", {}).get("fingerprint")
     try:
         status = pull(tokens, store, cfg, today, tz)
     finally:
         # Strava and Withings rotate refresh tokens; losing a fresh one means re-running setup.
-        crypto.write_file(TOKENS_PATH, tokens, pw)
+        # Unchanged tokens aren't rewritten, so a quiet run doesn't create a commit.
+        if json.dumps(tokens, sort_keys=True) != tokens_before:
+            crypto.write_file(TOKENS_PATH, tokens, pw)
 
-    crypto.write_file(DATA_PATH, build(store, cfg, status, today), pw)
+    # Only re-encrypt the data when something the dashboard shows has changed. Encryption uses a fresh
+    # salt each time, so rewriting identical data would still add ~70 KB to the repo on every run.
+    fp = hashlib.sha256(json.dumps({"raw": store.get("raw"), "today": today.isoformat(), "config": cfg,
+                                    "ok": {k: v["ok"] for k, v in status.items()}},
+                                   sort_keys=True, default=str).encode()).hexdigest()
+    build(store, cfg, status, today)
+    store["meta"]["fingerprint"] = fp
+    if fp != prev_fp or not os.path.exists(DATA_PATH):
+        crypto.write_file(DATA_PATH, store, pw, extra={"refresh_check": crypto.refresh_check(pw)})
+        print("data     updated")
+    else:
+        print("data     no new data since the last sync")
+    # Tiny plaintext heartbeat (times and ok flags only) so the page knows a sync ran even when nothing changed.
+    with open(STATUS_PATH, "w", encoding="utf-8") as f:
+        json.dump({"checked_at": datetime.now(timezone.utc).isoformat(),
+                   "sources": {k: v["ok"] for k, v in status.items()}}, f)
     for name, s in status.items():
         print(f"{name:9s} {'ok' if s['ok'] else 'not connected' if s['error'] == 'not set up' else 'FAILED: ' + s['error']}")
     g = store["derived"]["guidance"]

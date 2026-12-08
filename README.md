@@ -88,9 +88,28 @@ Until API access comes through:
 The importer sums meals per day. It matches column headers loosely, so other exports with
 `Date`, `Calories`, `Protein (g)`, `Carbohydrates (g)` and `Fat (g)` columns work too.
 
+## Refresh button (one-time setup, about 5 minutes)
+
+The dashboard's **Refresh** button starts a sync on demand, then loads the new data when it lands,
+usually in 1–2 minutes. It runs through a small Vercel function (`api/refresh.js`) that needs a
+GitHub key allowed to start the sync:
+
+1. Create the key at https://github.com/settings/personal-access-tokens/new:
+   - **Token name:** Swole refresh. **Expiration:** 1 year (put a reminder in your calendar).
+   - **Repository access:** Only select repositories → **swole-and-sleepy**.
+   - **Permissions → Repository permissions → Actions:** Read and write. Leave everything else off.
+   - Click **Generate token** and copy it.
+2. In Vercel, open the project → **Settings → Environment Variables** and add `GITHUB_TOKEN` with the token
+   as the value, for all environments. Save it.
+3. Open **Deployments**, then on the latest one use **⋯ → Redeploy**, so the function picks up the key.
+
+Only someone who knows your passphrase can trigger a refresh. The page sends a code derived from it
+(an HMAC, which can't decrypt anything), and the function checks it against a value the sync stores
+next to the encrypted data. The passphrase itself never leaves your browser.
+
 ## Day to day
 
-- The job runs four times a day (about 7am, noon, 5pm and 9pm Pacific). Edit the cron lines in `.github/workflows/daily.yml` to change that.
+- The job runs every 2 hours. GitHub runs schedules on a best-effort basis and often skips or delays them, so use **Refresh** when you want the latest. A run with no new data only updates `site/status.json`, the time of the last check, which keeps the repo from growing.
 - The chips at the top of the page show when each source last synced.
 - If a source fails, everything else still saves, the run is marked failed, and GitHub emails you.
 - **Probe Garmin:** Actions → Daily swole sync → Run workflow → tick *probe*.

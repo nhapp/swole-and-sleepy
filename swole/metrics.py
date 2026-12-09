@@ -90,6 +90,35 @@ def sleep_proxy(days: dict, wake_date: date, cfg: dict) -> dict | None:
             "asleep": hhmm(asleep), "wake": hhmm(wake)}
 
 
+def _ms(ts) -> int:
+    """Garmin timestamps arrive in milliseconds; accept seconds too."""
+    return int(ts if ts > 1e11 else ts * 1000)
+
+
+def worn_overnight(days: dict, wake_date: date, cfg: dict) -> bool | None:
+    """Was the watch on the wrist during Garmin's recorded sleep? True when heart-rate samples cover at
+    least 75% of the sleep window; None when there's no Garmin sleep window or wear data to judge by."""
+    rec = days.get(wake_date.isoformat(), {})
+    if not rec.get("sleep_start_ts") or not rec.get("sleep_end_ts"):
+        return None
+    start, end = _ms(rec["sleep_start_ts"]), _ms(rec["sleep_end_ts"])
+    segs = _merged_wear(days, [wake_date - timedelta(days=1), wake_date])
+    if segs is None or end <= start:
+        return None
+    covered = sum(max(0, min(b, end) - max(a, start)) for a, b in segs)
+    return covered / (end - start) >= 0.75
+
+
+def garmin_sleep_detail(rec: dict, cfg: dict) -> dict:
+    tz = ZoneInfo(cfg["timezone"])
+    hhmm = lambda ts: datetime.fromtimestamp(_ms(ts) / 1000, tz).strftime("%H:%M") if ts else None
+    mins = lambda k: round(rec[k] / 60) if rec.get(k) is not None else None
+    return {"asleep": hhmm(rec.get("sleep_start_ts")), "wake": hhmm(rec.get("sleep_end_ts")),
+            "deep_min": mins("sleep_deep_s"), "light_min": mins("sleep_light_s"), "rem_min": mins("sleep_rem_s"),
+            "awake_min": mins("sleep_awake_s"), "awakenings": rec.get("sleep_awakenings"),
+            "stress": _r(rec.get("sleep_stress"), 0), "resp": _r(rec.get("sleep_resp"), 1)}
+
+
 def _component_score(z_good: float) -> float:
     """Baseline day (z=0) scores 70; each SD in the good direction moves 25 points."""
     return _clamp(70 + 25 * _clamp(z_good, -2.8, 1.2))
@@ -112,9 +141,13 @@ def recovery(days: dict, cfg: dict, today: date) -> dict:
         proxy = sleep_proxy(days, dt, cfg)
         garmin_h = rec["sleep_s"] / 3600 if rec.get("sleep_s") else None
         proxy_h = proxy["sleep_s"] / 3600 if proxy else None
+        worn = worn_overnight(days, dt, cfg)
         src = rc.get("sleep_source", "auto")
-        if src == "garmin" or (src == "auto" and garmin_h):
-            sleep_h, sleep_src = garmin_h, "garmin" if garmin_h else None
+        # Garmin can log "sleep" for a watch lying still on the nightstand, so in auto mode its record
+        # is used only when heart-rate data shows the watch was actually on the wrist that night.
+        use_garmin = garmin_h and (src == "garmin" or (src == "auto" and (worn is not False or not proxy_h)))
+        if use_garmin:
+            sleep_h, sleep_src = garmin_h, "garmin"
         else:
             sleep_h, sleep_src = proxy_h, "proxy" if proxy_h else None
 
@@ -157,6 +190,8 @@ def recovery(days: dict, cfg: dict, today: date) -> dict:
                 "sleep_garmin_h": _r(garmin_h, 2),
                 "sleep_proxy_h": _r(proxy_h, 2),
                 "proxy": proxy,
+                "worn_overnight": worn,
+                "garmin_sleep": garmin_sleep_detail(rec, cfg) if sleep_src == "garmin" else None,
                 "sleep_score": rec.get("sleep_score"),
                 "steps": rec.get("steps"),
                 "steps7": _r(_mean(window("steps", dt, 7, True)), 0),

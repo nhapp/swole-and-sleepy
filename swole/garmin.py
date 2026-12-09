@@ -14,6 +14,7 @@ import tempfile
 import time
 from datetime import date, datetime, timedelta, timezone
 
+import requests
 from garmin_personal_api import GarminPersonalApiClient, HttpError, PersonalApiAuthenticator
 
 # Garmin allows ~100 requests a minute; stay under it and wait out a 429 when it happens anyway.
@@ -59,11 +60,22 @@ class PacedClient:
         return call
 
 
-def connect(api_key: str) -> PacedClient:
+def connect(api_key: str, sleep=time.sleep) -> PacedClient:
+    """Exchange the API key for a token. Garmin's token service sometimes times out (seen: a Cloudflare
+    504), so server errors and dropped connections are retried a few times before the run gives up."""
     cache = os.path.join(tempfile.gettempdir(), "swole-garmin-token.json")
-    with PersonalApiAuthenticator(bearer_token_cache_file=cache) as auth:
-        token = auth.obtain_token(api_key)
-    return PacedClient(GarminPersonalApiClient(token.access_token))
+    for attempt in range(4):
+        try:
+            with PersonalApiAuthenticator(bearer_token_cache_file=cache) as auth:
+                token = auth.obtain_token(api_key)
+            return PacedClient(GarminPersonalApiClient(token.access_token))
+        except HttpError as e:
+            if e.status_code < 500 or attempt == 3:
+                raise
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == 3:
+                raise
+        sleep(15 * (attempt + 1))
 
 
 def _find(d, *keys):
@@ -118,6 +130,16 @@ SUMMARY_FIELDS = {
 SLEEP_FIELDS = {
     "sleep_s": ("sleepTimeSeconds", "totalSleepTimeInSeconds", "durationInSeconds", "totalSleepSeconds"),
     "sleep_score": ("overall", "sleepScore", "overallScore"),
+    # Detail for nights the watch was worn (the probe confirmed these field names).
+    "sleep_start_ts": ("sleepStartTimestampGMT",),
+    "sleep_end_ts": ("sleepEndTimestampGMT",),
+    "sleep_deep_s": ("deepSleepSeconds",),
+    "sleep_light_s": ("lightSleepSeconds",),
+    "sleep_rem_s": ("remSleepSeconds",),
+    "sleep_awake_s": ("awakeSleepSeconds",),
+    "sleep_awakenings": ("awakeCount",),
+    "sleep_stress": ("avgSleepStress",),
+    "sleep_resp": ("averageRespirationValue",),
 }
 
 

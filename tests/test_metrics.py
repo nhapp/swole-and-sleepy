@@ -385,3 +385,57 @@ def test_body_latest_is_most_recent_reading_with_time():
     b = metrics.body(ms, CFG, date(2026, 12, 8))
     assert b["today"]["latest"] == {"ts": 1765203600, "date": "2026-12-08", "weight": 75.8, "fat_pct": 20.2}
     assert b["today"]["weight"] == 76.0  # the trend still uses the first (morning) reading of the day
+
+
+def _night(worn: bool):
+    """A night Garmin logged as 23:00-06:30, with the watch either on the wrist or on the nightstand."""
+    wake, prev = TODAY, TODAY - timedelta(days=1)
+    start, end = _ms(prev, "23:00"), _ms(wake, "06:30")
+    if worn:
+        wear = {prev.isoformat(): [[_ms(prev, "07:00"), _ms(prev, "23:59")]],
+                wake.isoformat(): [[_ms(wake, "00:00"), _ms(wake, "12:00")]]}
+    else:
+        wear = {prev.isoformat(): [[_ms(prev, "07:00"), _ms(prev, "22:15")]],
+                wake.isoformat(): [[_ms(wake, "06:50"), _ms(wake, "12:00")]]}
+    days = {d: {"wear": w} for d, w in wear.items()}
+    days[wake.isoformat()].update({"sleep_s": 7 * 3600, "sleep_start_ts": start, "sleep_end_ts": end,
+                                   "sleep_deep_s": 4500, "sleep_light_s": 14400, "sleep_rem_s": 6300,
+                                   "sleep_awake_s": 1800, "sleep_score": 81})
+    return days
+
+
+def test_worn_night_uses_garmin_sleep_with_stages():
+    s = metrics.recovery(_night(worn=True), CFG, TODAY)["series"][-1]
+    assert s["worn_overnight"] is True and s["sleep_src"] == "garmin" and s["sleep_h"] == 7.0
+    g = s["garmin_sleep"]
+    assert (g["asleep"], g["wake"], g["deep_min"], g["rem_min"]) == ("23:00", "06:30", 75, 105)
+
+
+def test_nightstand_night_ignores_garmin_sleep():
+    s = metrics.recovery(_night(worn=False), CFG, TODAY)["series"][-1]
+    assert s["worn_overnight"] is False and s["sleep_src"] == "proxy"
+    assert s["proxy"]["asleep"] == "23:00" and s["garmin_sleep"] is None
+
+
+def test_garmin_sign_in_retries_server_errors():
+    from garmin_personal_api import HttpError
+    from swole import garmin
+    calls, waits = [], []
+
+    class Auth:
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def obtain_token(self, key):
+            calls.append(key)
+            if len(calls) < 3:
+                raise HttpError(status_code=504, method="POST", url="u", response_text="<html>")
+            return type("T", (), {"access_token": "x.y.z"})()
+
+    real = garmin.PersonalApiAuthenticator
+    garmin.PersonalApiAuthenticator = Auth
+    try:
+        garmin.connect("k", sleep=waits.append)
+    finally:
+        garmin.PersonalApiAuthenticator = real
+    assert len(calls) == 3 and waits == [15, 30]

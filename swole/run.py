@@ -171,8 +171,13 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
     def do_withings():
         withings.ensure_fresh(tokens["withings"])
         since = datetime.combine(_window("body", raw, cfg, today), datetime.min.time(), tz)
-        for m in withings.fetch_measures(tokens["withings"], since, tz):
+        fetched = withings.fetch_measures(tokens["withings"], since, tz)
+        for m in fetched:
             raw["body"][m["id"]] = m
+        weighed = [m for m in raw["body"].values() if "weight_kg" in m]
+        if weighed:
+            last = datetime.fromtimestamp(max(m["ts"] for m in weighed), tz)
+            print(f"withings latest weigh-in {last:%a %b %d %H:%M} ({len(fetched)} readings in this pull)")
 
     run("garmin", do_garmin)
     run("strava", do_strava)
@@ -229,6 +234,9 @@ def main() -> int:
                                    sort_keys=True, default=str).encode()).hexdigest()
     build(store, cfg, status, today)
     store["meta"]["fingerprint"] = fp
+    for night in store["derived"]["recovery"]["series"][-3:]:
+        print(f"sleep    {night['date']}: {night['sleep_src'] or 'none'}"
+              f" (watch worn overnight: {night.get('worn_overnight')})")
     if fp != prev_fp or not os.path.exists(DATA_PATH):
         crypto.write_file(DATA_PATH, store, pw, extra={"refresh_check": crypto.refresh_check(pw)})
         print("data     updated")

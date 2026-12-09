@@ -460,8 +460,17 @@ function renderRecovery() {
         <span class="sub">${last.hrv_lo ? `Normal range ${f(last.hrv_lo)}–${f(last.hrv_hi)} ms · 7-day avg ${f(last.hrv7)}` : "Building baseline"}${c.hrv ? ` · ${zTxt(c.hrv.z)}` : ""}</span></div>
       <div class="row"><span class="k">Resting HR</span><span class="val">${f(last.rhr)} bpm</span>
         <span class="sub">${last.rhr_base ? `Baseline ${f(last.rhr_base)} bpm · 3-day avg ${f(last.rhr3)}` : "Building baseline"}</span></div>
-      <div class="row"><span class="k">Sleep${last.sleep_src === "proxy" ? " (watch-off estimate)" : last.sleep_src === "garmin" ? " (Garmin)" : ""}</span><span class="val">${last.sleep_h ? hm(last.sleep_h * 3600) : "–"}</span>
-        <span class="sub">${last.proxy ? `Watch off ${last.proxy.off}, back on ${last.proxy.on} → asleep ≈ ${last.proxy.asleep}–${last.proxy.wake} · ` : ""}Target ${rc.sleep_target_hours} h${last.sleep_src === "garmin" && last.sleep_score ? ` · sleep score ${last.sleep_score}` : ""} · 7-night debt ${f(t.sleep_debt_h, 1)} h</span></div>
+      <div class="row"><span class="k">Sleep${last.sleep_src === "proxy" ? " (watch-off estimate)" : last.sleep_src === "garmin" ? (last.worn_overnight ? " (Garmin · watch worn)" : " (Garmin)") : ""}</span><span class="val">${last.sleep_h ? hm(last.sleep_h * 3600) : "–"}</span>
+        <span class="sub">${(() => {
+          const g = last.garmin_sleep;
+          if (last.sleep_src === "garmin" && g) {
+            const st = [["Deep", g.deep_min], ["Light", g.light_min], ["REM", g.rem_min], ["Awake", g.awake_min]]
+              .filter((x) => x[1] != null).map((x) => `${x[0]} ${hm(x[1] * 60)}`).join(" · ");
+            return `${g.asleep && g.wake ? `Asleep ${g.asleep}–${g.wake} · ` : ""}${st}${last.sleep_score ? ` · score ${last.sleep_score}` : ""}<br>`;
+          }
+          if (last.proxy) return `Watch off ${last.proxy.off}, back on ${last.proxy.on} → asleep ≈ ${last.proxy.asleep}–${last.proxy.wake}<br>`;
+          return "";
+        })()}Target ${rc.sleep_target_hours} h · 7-night debt ${f(t.sleep_debt_h, 1)} h${last.worn_overnight === false && last.sleep_garmin_h ? " · Garmin logged sleep but the watch wasn't worn, so this is the estimate" : ""}</span></div>
       ${picked ? `<div class="row"><span class="k">Steps</span><span class="val">${f(picked.steps)}</span>
         <span class="sub">7-day average ${f(picked.steps7)} · goal ${f(CFG.activity.steps_goal)}</span></div>`
       : `<div class="row"><span class="k">Steps</span><span class="val">${f(t.steps_7d_avg)} / day</span>
@@ -804,6 +813,7 @@ function renderAssumptions() {
       <li>Each signal scores 70 at baseline and moves 25 points per SD. Weights: HRV <code>${w.hrv}</code>, resting HR <code>${w.rhr}</code>, sleep <code>${w.sleep}</code>.</li>
       <li>When the watch is off overnight, sleep is estimated: asleep <code>${r.sleep_proxy.asleep_after_off_min} min</code> after the last heart-rate reading, awake <code>${r.sleep_proxy.awake_before_on_min} min</code> before the first one next morning. The longest gap of at least ${r.sleep_proxy.min_gap_hours} h between ${r.sleep_proxy.night_window[0]} and ${r.sleep_proxy.night_window[1]} counts as the night.</li>
       <li>Sleep loses 25 points per hour under <code>${r.sleep_target_hours} h</code>. On nights Garmin tracked, it's averaged with Garmin's sleep score.</li>
+      <li>On nights you wear the watch, Garmin's own sleep (stages, bed and wake time, score) replaces the estimate. "Worn" means heart-rate readings cover at least 75% of Garmin's sleep window, because Garmin can log sleep for a watch lying still on the nightstand.</li>
       <li>HRV is only recorded on nights the watch is worn. On other nights readiness uses resting HR and sleep, with the weights rescaled.</li>
       <li>Two or more warnings force the day to Recover, whatever the score says.</li></ul></div>
     <div class="card"><h3>Training load</h3><ul>

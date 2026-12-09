@@ -78,8 +78,13 @@ module.exports = async (req, res) => {
     body: JSON.stringify({ ref: "main", inputs: { probe: "false" } }),
   });
   if (dispatch.status !== 204) {
-    const detail = await dispatch.text();
-    res.status(502).json({ error: `GitHub refused to start the sync (HTTP ${dispatch.status}).`, detail: detail.slice(0, 300) });
+    const text = await dispatch.text();
+    let reason = "";
+    try { reason = JSON.parse(text).message || ""; } catch { reason = text.slice(0, 200); }
+    const hint = dispatch.status === 403 || dispatch.status === 404
+      ? " Check the GITHUB_TOKEN has access to swole-and-sleepy with Actions: Read and write."
+      : dispatch.status === 401 ? " The GITHUB_TOKEN is invalid or expired; make a new one and update it in Vercel." : "";
+    res.status(502).json({ error: `GitHub refused to start the sync (HTTP ${dispatch.status}${reason ? ": " + reason : ""}).${hint}` });
     return;
   }
   res.status(202).json({ status: "started" });

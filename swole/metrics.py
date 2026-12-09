@@ -501,6 +501,13 @@ def body(measures: list[dict], cfg: dict, today: date) -> dict:
         elif m["date"] in per_day:
             per_day[m["date"]].update({k: v for k, v in m.items() if k not in per_day[m["date"]]})
 
+    # The most recent weigh-in exactly as the scale read it, with its time (epoch seconds).
+    weighed = [m for m in measures if "weight_kg" in m]
+    latest = None
+    if weighed:
+        lm = max(weighed, key=lambda m: m["ts"])
+        latest = {"ts": lm["ts"], "date": lm["date"], "weight": lm["weight_kg"], "fat_pct": lm.get("fat_pct")}
+
     series, trend, fat_trend, lean_trend, pct_trend = [], None, None, None, None
     ma_days = bc.get("moving_avg_days", 7)
     for ds in sorted(per_day):
@@ -569,6 +576,7 @@ def body(measures: list[dict], cfg: dict, today: date) -> dict:
         "series": [s for s in series if _d(s["date"]) >= recent_cut],
         "today": {
             "date": last["date"], "weight": last["weight"], "trend": last["trend"], "ma7": last["ma7"],
+            "latest": latest,
             "fat_pct_trend": last["fat_pct_trend"],
             "fat_pct": last["fat_pct"], "rate_kg_wk": _r(rate_kg_wk, 2), "rate_pct_wk": _r(rate_pct_wk, 2),
             "fat_change_kg": fat_change, "lean_change_kg": lean_change, "goal": goal,

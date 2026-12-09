@@ -377,3 +377,11 @@ def test_swim_without_training_effect_uses_default():
     swim = {"duration_s": 3000, "elapsed_s": 4200, "sport": "Swim", "aerobic_te": None}
     load, how = metrics.activity_load(dict(swim, duration_s=4200), 169, 52, CFG, "swim")
     assert how == "swim" and round(load) == 126
+
+
+def test_body_latest_is_most_recent_reading_with_time():
+    ms = [{"id": "a", "ts": 1765200000, "date": "2026-12-08", "weight_kg": 76.0, "fat_pct": 20.4},
+          {"id": "b", "ts": 1765203600, "date": "2026-12-08", "weight_kg": 75.8, "fat_pct": 20.2}]
+    b = metrics.body(ms, CFG, date(2026, 12, 8))
+    assert b["today"]["latest"] == {"ts": 1765203600, "date": "2026-12-08", "weight": 75.8, "fat_pct": 20.2}
+    assert b["today"]["weight"] == 76.0  # the trend still uses the first (morning) reading of the day

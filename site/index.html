@@ -537,10 +537,21 @@ function renderBody() {
   const goal = t.goal;
   $("#pBody").innerHTML = `
     <div class="panel-head"><h3>Body composition</h3><span class="label">Withings</span></div>
-    <div class="hero"><span class="v num">${f(wt(t.trend), 1)}</span><span class="u">${wtU()} trend · scale read ${f(wt(t.weight), 1)}</span></div>
+    ${(() => {
+      const L = t.latest || { weight: t.weight, date: t.date, ts: null };
+      const when = L.ts
+        ? new Date(L.ts * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+        : dlabel(L.date, { weekday: "short", month: "short", day: "numeric" });
+      return `<div style="display:grid;gap:4px">
+        <div class="hero"><span class="v num">${f(wt(L.weight), 1)}</span><span class="u">${wtU()}</span></div>
+        <span class="label" style="text-transform:none;letter-spacing:0">Weighed ${when}${L.fat_pct ? ` · ${f(L.fat_pct, 1)}% body fat` : ""}</span>
+      </div>`;
+    })()}
     ${bandMeter(t.rate_pct_wk, -2, 1.5, [[-2, -bc.max_loss_pct_per_week, "--warning"], [-bc.max_loss_pct_per_week, bc.max_gain_pct_per_week, "--good"], [bc.max_gain_pct_per_week, 1.5, "--warning"]])}
     <div class="scale"><span>−2%/wk</span><span>−${bc.max_loss_pct_per_week}%</span><span>0</span><span>+${bc.max_gain_pct_per_week}%</span><span>+1.5%</span></div>
     <div class="rows">
+      <div class="row"><span class="k">Trend weight</span><span class="val">${f(wt(t.trend), 1)} ${wtU()}</span>
+        <span class="sub">Smoothed, so day-to-day water swings fade out</span></div>
       <div class="row"><span class="k">7-day average</span><span class="val">${f(wt(t.ma7), 1)} ${wtU()}</span></div>
       <div class="row"><span class="k">Rate (${bc.slope_days}-day trend)</span><span class="val">${signed(rate, 2)} ${wtU()}/wk</span>
         <span class="sub">${signed(t.rate_pct_wk, 2)}% of body weight per week</span></div>

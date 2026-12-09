@@ -222,7 +222,9 @@ def main() -> int:
 
     # Only re-encrypt the data when something the dashboard shows has changed. Encryption uses a fresh
     # salt each time, so rewriting identical data would still add ~70 KB to the repo on every run.
-    fp = hashlib.sha256(json.dumps({"raw": store.get("raw"), "today": today.isoformat(), "config": cfg,
+    # The calculation code is part of the fingerprint, so a dashboard change shows up without new data.
+    code = hashlib.sha256(open(metrics.__file__, "rb").read()).hexdigest()
+    fp = hashlib.sha256(json.dumps({"raw": store.get("raw"), "today": today.isoformat(), "config": cfg, "code": code,
                                     "ok": {k: v["ok"] for k, v in status.items()}},
                                    sort_keys=True, default=str).encode()).hexdigest()
     build(store, cfg, status, today)

@@ -1,5 +1,6 @@
 """Strava: OAuth2 refresh + activity list (https://developers.strava.com/docs/reference/)."""
 
+import re
 import time
 from datetime import datetime, timezone
 
@@ -69,6 +70,21 @@ def fetch_activities(tok: dict, since: datetime) -> list[dict]:
     return out
 
 
+def fetch_rpe(tok: dict, activity_id: str):
+    """Perceived exertion (1-10) the athlete rated in Strava, or None. Only the full activity carries it."""
+    r = requests.get(f"{API}/activities/{activity_id}", headers={"Authorization": f"Bearer {tok['access_token']}"},
+                     timeout=30)
+    r.raise_for_status()
+    v = r.json().get("perceived_exertion")
+    return float(v) if v else None
+
+
+def count_sets(description: str | None) -> int | None:
+    """Total sets in a Caliber-style description ("• Dumbbell Bench Press (3 sets)"), or None."""
+    found = re.findall(r"\((\d+)\s+sets?\)", description or "")
+    return sum(int(n) for n in found) or None
+
+
 def normalize(a: dict) -> dict:
     start = datetime.strptime(a["start_date"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     return {
@@ -82,6 +98,7 @@ def normalize(a: dict) -> dict:
         "elapsed_s": a.get("elapsed_time") or 0,
         # e.g. "garmin_ping_123..." when Garmin Connect uploaded it; marks a copy of a Garmin activity.
         "external_id": a.get("external_id") or "",
+        "sets": count_sets(a.get("description")),
         "distance_m": a.get("distance") or 0,
         "avg_hr": a.get("average_heartrate"),
         "max_hr": a.get("max_heartrate"),

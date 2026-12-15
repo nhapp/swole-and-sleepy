@@ -128,7 +128,7 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
                 raw["days"].setdefault(d, {}).update(rec)
             act_start = _window("activities", raw, cfg, today, "garmin")
             # Records saved before total time and Training Effect were kept need one full re-pull.
-            if any(a.get("source") == "garmin" and "aerobic_te" not in a for a in raw["activities"].values()):
+            if any(a.get("source") == "garmin" and "anaerobic_te" not in a for a in raw["activities"].values()):
                 act_start = today - timedelta(days=cfg["fetch"]["backfill_days"])
             for a in garmin.fetch_activities(g, act_start, today):
                 raw["activities"][a["id"]] = a
@@ -166,7 +166,18 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
             start = today - timedelta(days=cfg["fetch"]["backfill_days"])
         since = datetime.combine(start, datetime.min.time(), tz)
         for a in strava.fetch_activities(tokens["strava"], since):
-            raw["activities"][a["id"]] = a
+            old = raw["activities"].get(a["id"], {})
+            raw["activities"][a["id"]] = {**{k: old[k] for k in ("rpe", "rpe_checked") if k in old}, **a}
+        # Perceived exertion only comes with each activity's full record. Look it up for recent swims and
+        # lifts (where wrist HR fails), re-checking the last 3 days in case a rating was added later.
+        recent, fresh = (today - timedelta(days=30)).isoformat(), (today - timedelta(days=3)).isoformat()
+        for a in raw["activities"].values():
+            if a.get("source") != "strava" or metrics.category(a) not in ("swim", "lift") or a["date"] < recent:
+                continue
+            if a.get("rpe_checked") and a["date"] < fresh:
+                continue
+            a["rpe"] = strava.fetch_rpe(tokens["strava"], a["id"].split(":", 1)[1])
+            a["rpe_checked"] = True
 
     def do_withings():
         withings.ensure_fresh(tokens["withings"])

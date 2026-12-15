@@ -439,3 +439,32 @@ def test_garmin_sign_in_retries_server_errors():
     finally:
         garmin.PersonalApiAuthenticator = real
     assert len(calls) == 3 and waits == [15, 30]
+
+
+def test_rating_from_strava_copy_scores_the_garmin_swim():
+    g = {"id": "garmin:1", "source": "garmin", "date": TODAY.isoformat(), "start_utc": f"{TODAY.isoformat()}T13:24:00+00:00",
+         "sport": "Lap Swimming", "duration_s": 4107, "elapsed_s": 4127, "distance_m": 4250, "avg_hr": 123,
+         "device_load": None, "aerobic_te": 2.4, "anaerobic_te": 1.8}
+    s = dict(g, id="strava:9", source="strava", sport="Swim", start_utc=f"{TODAY.isoformat()}T13:24:20+00:00", rpe=8)
+    rec = metrics.training([g, s], {}, CFG, TODAY)["recent"]
+    assert len(rec) == 1 and rec[0]["source"] == "garmin" and rec[0]["rpe"] == 8
+    assert rec[0]["load_method"] == "rpe" and round(rec[0]["load"]) == round(4127 / 60 * 8 * 0.36)
+
+
+def test_unrated_swim_gets_floor_and_anaerobic_credit():
+    swim = {"duration_s": 70 * 60, "sport": "Swim", "aerobic_te": 2.2, "anaerobic_te": 2.0}
+    load, how = metrics.activity_load(swim, 169, 52, CFG, "swim")
+    # TE floored to 3.0 -> 1.8/min, plus 0.25 x 2.0 anaerobic -> 2.3/min
+    assert how == "swim-te" and round(load) == 161
+
+
+def test_runaway_lift_timer_is_capped_by_sets():
+    from swole.strava import count_sets
+    desc = ("• Dumbbell Split Squat (2 sets)\n• Dumbbell Bench Press (3 sets)\n• Dumbbell Row (3 sets)\n"
+            "• Dumbbell Shoulder Press (3 sets)\n• Dumbbell Kickback (3 sets)\n• Dumbbell Hip Thrust (1 set)\n"
+            "• Dumbbell Lateral Raise (2 sets)\n• Dumbbell Seated Curl (3 sets)\n• Wood Chopper (Standing) (3 sets)")
+    assert count_sets(desc) == 23
+    lift = {"id": "strava:5", "source": "strava", "date": TODAY.isoformat(), "start_utc": f"{TODAY.isoformat()}T18:19:00+00:00",
+            "sport": "WeightTraining", "duration_s": 17042, "distance_m": 0, "sets": 23}
+    r = metrics.training([lift], {}, CFG, TODAY)["recent"][0]
+    assert r["capped"] and r["duration_s"] == 23 * 240 and r["load"] == round(92 * 1.2, 1)

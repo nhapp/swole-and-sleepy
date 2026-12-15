@@ -305,7 +305,7 @@ def _from_garmin(a: dict) -> bool:
     return str(a.get("external_id") or "").lower().startswith("garmin")
 
 
-def _strava_copy_of(a: dict, garmin: list[tuple]) -> bool:
+def _strava_copy_of(a: dict, garmin: list[tuple]):
     """Is this Strava activity a copy of one of the Garmin activities?
 
     Durations are no good for matching: Garmin and Strava compute moving time differently
@@ -314,21 +314,27 @@ def _strava_copy_of(a: dict, garmin: list[tuple]) -> bool:
     from Garmin or it's the same kind of sport.
     """
     t = datetime.fromisoformat(a["start_utc"])
-    for gt, gfam in garmin:
+    for gt, gfam, g in garmin:
         gap = abs((t - gt).total_seconds())
-        if gap <= 120:
-            return True
-        if gap <= 900 and (_from_garmin(a) or gfam == _family(a)):
-            return True
-    return False
+        if gap <= 120 or (gap <= 900 and (_from_garmin(a) or gfam == _family(a))):
+            return g
+    return None
 
 
 def dedupe_activities(acts: list[dict]) -> list[dict]:
     """Garmin auto-uploads to Strava; keep the Garmin copy and drop Strava's."""
     acts = [dict(a) for a in acts]
     garmin = [a for a in acts if a["source"] == "garmin"]
-    starts = [(datetime.fromisoformat(a["start_utc"]), _family(a)) for a in garmin]
-    out = list(garmin) + [a for a in acts if a["source"] != "garmin" and not _strava_copy_of(a, starts)]
+    starts = [(datetime.fromisoformat(a["start_utc"]), _family(a), a) for a in garmin]
+    out = list(garmin)
+    for a in acts:
+        if a["source"] == "garmin":
+            continue
+        g = _strava_copy_of(a, starts)
+        if g is None:
+            out.append(a)
+        elif a.get("rpe") and not g.get("rpe"):
+            g["rpe"] = a["rpe"]  # your Strava effort rating carries over to the Garmin copy we keep
     return sorted(out, key=lambda a: a["start_utc"])
 
 
@@ -379,13 +385,19 @@ def activity_load(a: dict, hr_max: float, rest_hr: float, cfg_or_sex, cat: str =
     per_min = tc.get("duration_load_per_min", {})
     by_duration = mins * per_min.get(cat if cat != "long_run" else "run", per_min.get("default", 1.3))
     if cat in tc.get("device_load_first_for", ["swim", "lift"]):
+        # Your own effort rating beats any sensor here: session RPE (Foster), rating x minutes, scaled to TRIMP.
+        if a.get("rpe"):
+            return mins * float(a["rpe"]) * tc.get("session_rpe_factor", 0.36), "rpe"
         if a.get("device_load"):
             return float(a["device_load"]), "garmin"
         sw = tc.get("swim")
         if cat == "swim" and sw:
-            # Effort from Garmin's aerobic Training Effect (1-5) over the whole session.
-            te = _clamp(float(a.get("aerobic_te") or sw.get("default_te", 3.0)), 1.0, 5.0)
-            rate = sw.get("base_per_min", 1.0) + sw.get("per_te_per_min", 0.4) * (te - 1)
+            # Garmin's Training Effect comes from wrist HR, which reads low in water, so it gets a floor;
+            # anaerobic Training Effect adds credit for sprint and breath-control sets.
+            te = _clamp(max(float(a.get("aerobic_te") or 0), sw.get("min_te", 3.0)), 1.0, 5.0)
+            ana = _clamp(float(a.get("anaerobic_te") or 0), 0.0, 5.0)
+            rate = (sw.get("base_per_min", 1.0) + sw.get("per_te_per_min", 0.4) * (te - 1)
+                    + sw.get("per_anaerobic_te_per_min", 0.25) * ana)
             return mins * rate, "swim-te" if a.get("aerobic_te") else "swim"
         return by_duration, "duration"
     if a.get("avg_hr") and hr_max > rest_hr:
@@ -418,6 +430,11 @@ def training(activities: list[dict], days: dict, cfg: dict, today: date) -> dict
     for a in acts:
         a["cat"] = category(a, tc.get("long_run_minutes", 75))
         a["moving_s"] = a.get("duration_s") or 0
+        # Lift timers get left running (seen: a 4h44m Caliber session of 23 sets). When the sets are known,
+        # cap the session at a generous 4 minutes per set.
+        if a["cat"] == "lift" and a.get("sets") and a["moving_s"] > a["sets"] * 240:
+            a["duration_s"] = a["moving_s"] = a["sets"] * 240
+            a["capped"] = True
         # A swim session is the whole time in the pool: rests between sets and drills count too.
         if a["cat"] == "swim" and tc.get("swim", {}).get("use_total_time", True) and a.get("elapsed_s"):
             a["duration_s"] = max(a["elapsed_s"], a["moving_s"])
@@ -495,7 +512,7 @@ def training(activities: list[dict], days: dict, cfg: dict, today: date) -> dict
 
     recent = [
         {k: a.get(k) for k in ("date", "source", "sport", "cat", "name", "duration_s", "moving_s", "distance_m",
-                                "avg_hr", "aerobic_te", "load", "load_method", "kcal")}
+                                "avg_hr", "aerobic_te", "anaerobic_te", "rpe", "capped", "load", "load_method", "kcal")}
         for a in reversed(acts[-12:])
     ]
     return {

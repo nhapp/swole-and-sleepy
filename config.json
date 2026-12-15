@@ -103,12 +103,15 @@
       "lift"
     ],
     "swim": {
-      "_note": "Swims count total session time (rests and drills included) and are scored from Garmin's Aerobic Training Effect, since wrist HR is unreliable in water. Load per minute = base + per_te x (TE - 1).",
+      "_note": "Swims count total session time and, unless you rate them in Strava, are scored from Garmin's Training Effect with a floor (wrist HR reads low in water): per minute = base + per_te x (max(TE, min_te) - 1) + per_anaerobic_te x anaerobic TE.",
       "use_total_time": true,
       "base_per_min": 1.0,
       "per_te_per_min": 0.4,
-      "default_te": 3.0
-    }
+      "min_te": 3.0,
+      "per_anaerobic_te_per_min": 0.25
+    },
+    "session_rpe_factor": 0.36,
+    "_rpe_note": "Swims and lifts you rate in Strava (Perceived Exertion 1-10) score rating x minutes x session_rpe_factor, which puts a 60-minute RPE 7 session at about 150, like a hard hour's run."
   },
   "body": {
     "trend_alpha": 0.1,

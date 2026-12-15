@@ -267,6 +267,7 @@ def normalize_activity(a: dict) -> dict:
         "device_load": a.get("activityTrainingLoad"),
         # Garmin's 0-5 aerobic Training Effect: how hard the session was, independent of wrist HR.
         "aerobic_te": a.get("aerobicTrainingEffect"),
+        "anaerobic_te": a.get("anaerobicTrainingEffect"),
         "kcal": a.get("calories"),
     }
 

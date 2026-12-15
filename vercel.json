@@ -4,9 +4,28 @@
   "installCommand": "",
   "framework": null,
   "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Robots-Tag", "value": "noindex" },
-      { "key": "Cache-Control", "value": "no-store" }
-    ] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron-sync",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron-sync",
+      "schedule": "0 14 * * *"
+    }
   ]
 }

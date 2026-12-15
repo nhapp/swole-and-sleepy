@@ -9,22 +9,9 @@
 
 const crypto = require("crypto");
 
-const REPO = "nhapp/swole-and-sleepy";
-const WORKFLOW = "daily.yml";
-const MIN_GAP_MS = 3 * 60 * 1000; // don't start a new run within 3 minutes of the last one
+const { startSync } = require("./_github");
 
-async function gh(path, token, init = {}) {
-  return fetch(`https://api.github.com/repos/${REPO}${path}`, {
-    ...init,
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "swole-and-sleepy-refresh",
-      ...(init.headers || {}),
-    },
-  });
-}
+const MIN_GAP_MS = 3 * 60 * 1000; // don't start a new run within 3 minutes of the last one
 
 function sameHex(a, b) {
   const x = Buffer.from(String(a), "utf8");
@@ -62,30 +49,6 @@ module.exports = async (req, res) => {
     return;
   }
 
-  // Skip if a sync is already queued or running, or one started moments ago.
-  const runsRes = await gh(`/actions/workflows/${WORKFLOW}/runs?per_page=1`, token);
-  if (runsRes.ok) {
-    const run = ((await runsRes.json()).workflow_runs || [])[0];
-    if (run && (run.status !== "completed" || Date.now() - Date.parse(run.created_at) < MIN_GAP_MS)) {
-      res.status(200).json({ status: "already-running", started_at: run.created_at });
-      return;
-    }
-  }
-
-  const dispatch = await gh(`/actions/workflows/${WORKFLOW}/dispatches`, token, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main", inputs: { probe: "false" } }),
-  });
-  if (dispatch.status !== 204) {
-    const text = await dispatch.text();
-    let reason = "";
-    try { reason = JSON.parse(text).message || ""; } catch { reason = text.slice(0, 200); }
-    const hint = dispatch.status === 403 || dispatch.status === 404
-      ? " Check the GITHUB_TOKEN has access to swole-and-sleepy with Actions: Read and write."
-      : dispatch.status === 401 ? " The GITHUB_TOKEN is invalid or expired; make a new one and update it in Vercel." : "";
-    res.status(502).json({ error: `GitHub refused to start the sync (HTTP ${dispatch.status}${reason ? ": " + reason : ""}).${hint}` });
-    return;
-  }
-  res.status(202).json({ status: "started" });
+  const result = await startSync(token, MIN_GAP_MS);
+  res.status(result.code).json(result.body);
 };

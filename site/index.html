@@ -868,15 +868,22 @@ async function refreshProof() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function refreshNow() {
+let REFRESHING = false;
+const STALE_MS = 30 * 60 * 1000;
+const isStale = () => !CHECKED || Date.now() - Date.parse(CHECKED) > STALE_MS;
+
+async function refreshNow(auto = false) {
+  if (REFRESHING) return;
+  REFRESHING = true;
   const btn = $("#refreshBtn"), msg = $("#refreshMsg");
-  btn.disabled = true; msg.textContent = "Starting a sync…";
+  btn.disabled = true; msg.textContent = auto ? "Fetching your latest workouts…" : "Starting a sync…";
   try {
     const before = (await loadHeartbeat()) || "";
     const res = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proof: await refreshProof() }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (auto && (res.status === 501 || res.status === 404)) { msg.textContent = ""; return; } // refresh not set up: stay quiet
       msg.textContent = res.status === 501 ? "Refresh needs a one-time setup step (see README)."
         : res.status === 404 ? "Refresh isn't deployed yet. Try again after the next Vercel deploy."
         : body.error || `Refresh failed (HTTP ${res.status}).`;
@@ -904,11 +911,20 @@ async function refreshNow() {
     msg.textContent = "Couldn't refresh: " + e.message;
   } finally {
     btn.disabled = false;
+    REFRESHING = false;
   }
 }
 
+// Opening the dashboard, or coming back to it, syncs first if the data is more than 30 minutes old,
+// so this morning's workout shows up without waiting for the schedule.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !PASS || REFRESHING) return;
+  await loadHeartbeat();
+  if (isStale()) refreshNow(true);
+});
+
 // ---------- boot ----------
-$("#refreshBtn").addEventListener("click", refreshNow);
+$("#refreshBtn").addEventListener("click", () => refreshNow(false));
 $("#dayPrev").addEventListener("click", () => stepDay(-1));
 $("#dayNext").addEventListener("click", () => stepDay(1));
 $("#call").addEventListener("click", (e) => { if (e.target.closest("#backToday")) selectDay(DATA.meta.today); });
@@ -950,6 +966,7 @@ async function unlock(pass, remember) {
   await loadHeartbeat();
   $("#refreshBox").hidden = false;
   renderAll();
+  if (isStale()) refreshNow(true);
 }
 $("#lockForm").addEventListener("submit", async (e) => {
   e.preventDefault();

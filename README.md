@@ -109,7 +109,7 @@ next to the encrypted data. The passphrase itself never leaves your browser.
 
 ## Day to day
 
-- The job runs every 2 hours. GitHub runs schedules on a best-effort basis and often skips or delays them, so use **Refresh** when you want the latest. A run with no new data only updates `site/status.json`, the time of the last check, which keeps the repo from growing.
+- **Morning sync:** after the usual pre-7 AM workout, a sync runs at 7:02 AM Pacific on GitHub's schedule (best effort) and again within the 7 AM hour from Vercel Cron (`api/cron-sync.js`, set in `vercel.json`). Opening the dashboard, or coming back to it, also starts a sync when the data is more than 30 minutes old. Beyond that it runs every 2 hours. A run with no new data only updates `site/status.json`.
 - The chips at the top of the page show when each source last synced.
 - If a source fails, everything else still saves, the run is marked failed, and GitHub emails you.
 - **Probe Garmin:** Actions → Daily swole sync → Run workflow → tick *probe*.

@@ -6,6 +6,9 @@ on:
     # so asking often keeps the gaps short. A run with no new data saves only site/status.json.
     # The dashboard's Refresh button can also start a run on demand (api/refresh.js).
     - cron: "17 */2 * * *"
+    # Right after the usual pre-7 AM workout: 7:02 AM Pacific in winter (UTC 15:02), 8:02 in summer.
+    # Vercel Cron (vercel.json) backs this up within the 7 AM hour, and opening the dashboard syncs too.
+    - cron: "2 15 * * *"
   workflow_dispatch:
     inputs:
       probe:

@@ -468,3 +468,28 @@ def test_runaway_lift_timer_is_capped_by_sets():
             "sport": "WeightTraining", "duration_s": 17042, "distance_m": 0, "sets": 23}
     r = metrics.training([lift], {}, CFG, TODAY)["recent"][0]
     assert r["capped"] and r["duration_s"] == 23 * 240 and r["load"] == round(92 * 1.2, 1)
+
+
+def test_brief_source_outage_does_not_fail_the_run(monkeypatch=None):
+    import os, sys, tempfile, shutil
+    from datetime import datetime, timezone
+    from swole import run, crypto
+    os.environ["SWOLE_PASSPHRASE"] = "pw"
+    os.environ["GARMIN_PERSONAL_API_KEY"] = "k"
+    tmp = tempfile.mkdtemp()
+    paths = (run.TOKENS_PATH, run.DATA_PATH, run.STATUS_PATH, run.garmin.connect, sys.argv)
+    run.TOKENS_PATH, run.DATA_PATH, run.STATUS_PATH = tmp + "/t", tmp + "/d", tmp + "/s"
+
+    def down(key):
+        raise RuntimeError("HTTP 500 from Garmin")
+    run.garmin.connect = down
+    sys.argv = ["run"]
+    try:
+        recent = datetime.now(timezone.utc).isoformat()
+        crypto.write_file(run.DATA_PATH, {"meta": {"sources": {"garmin": {"ok": True, "last_success": recent}}}}, "pw")
+        assert run.main() == 0          # synced 0 h ago: no alert
+        crypto.write_file(run.DATA_PATH, {"meta": {"sources": {"garmin": {"ok": True, "last_success": "2026-01-01T00:00:00+00:00"}}}}, "pw")
+        assert run.main() == 2          # long outage: alert
+    finally:
+        run.TOKENS_PATH, run.DATA_PATH, run.STATUS_PATH, run.garmin.connect, sys.argv = paths
+        shutil.rmtree(tmp)

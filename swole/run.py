@@ -18,6 +18,7 @@ TOKENS_PATH = os.path.join(ROOT, "state", "tokens.enc.json")
 DATA_PATH = os.path.join(ROOT, "site", "data.enc.json")
 CONFIG_PATH = os.path.join(ROOT, "config.json")
 STATUS_PATH = os.path.join(ROOT, "site", "status.json")
+ALERT_AFTER = timedelta(hours=12)
 GARMIN_KEY_ENV = "GARMIN_PERSONAL_API_KEY"
 
 
@@ -261,7 +262,18 @@ def main() -> int:
         print(f"{name:9s} {'ok' if s['ok'] else 'not connected' if s['error'] == 'not set up' else 'FAILED: ' + s['error']}")
     g = store["derived"]["guidance"]
     print(f"Today: {g['headline']} — {g['detail']}")
-    failed = [n for n, s in status.items() if n != "nutrition" and not s["ok"] and s["error"] != "not set up"]
+    # Garmin's servers have brief outages (HTTP 500/504 for a minute or two). Only fail the run, which
+    # makes GitHub email you, once a source has gone ALERT_AFTER without a successful sync.
+    failed = []
+    for n, s in status.items():
+        if n == "nutrition" or s["ok"] or s["error"] == "not set up":
+            continue
+        last = s.get("last_success")
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(last) if last else None
+        if age is None or age > ALERT_AFTER:
+            failed.append(n)
+        else:
+            print(f"{n:9s} failed this run but last synced {age.total_seconds() / 3600:.1f} h ago; not alerting yet")
     return 2 if failed else 0
 
 

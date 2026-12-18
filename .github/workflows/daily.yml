@@ -30,6 +30,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The latest main, not the commit that was current when this run was requested: a run queued
+          # behind another must start from the data and rotated tokens that run just saved.
+          ref: main
 
       - uses: actions/setup-python@v5
         with:
@@ -65,7 +69,8 @@ jobs:
           else
             git commit -m "Sync $(date -u +%Y-%m-%dT%H:%MZ)"
             # A food-log import may have been pushed meanwhile; replay this commit on top.
-            git pull --rebase -q origin main
+            # If something landed meanwhile, this run's files win: they were fetched most recently.
+            git pull --rebase -X theirs -q origin main
             git push
           fi
 

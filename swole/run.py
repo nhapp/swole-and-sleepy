@@ -163,7 +163,7 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
         strava.ensure_fresh(tokens["strava"])
         start = _window("activities", raw, cfg, today, "strava")
         # Records saved before Strava's origin tag was kept need one full re-pull to get it.
-        if any(a.get("source") == "strava" and "external_id" not in a for a in raw["activities"].values()):
+        if any(a.get("source") == "strava" and "kj" not in a for a in raw["activities"].values()):
             start = today - timedelta(days=cfg["fetch"]["backfill_days"])
         since = datetime.combine(start, datetime.min.time(), tz)
         for a in strava.fetch_activities(tokens["strava"], since):
@@ -173,7 +173,7 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
         # lifts (where wrist HR fails), re-checking the last 3 days in case a rating was added later.
         recent, fresh = (today - timedelta(days=30)).isoformat(), (today - timedelta(days=3)).isoformat()
         for a in raw["activities"].values():
-            if a.get("source") != "strava" or metrics.category(a) not in ("swim", "lift") or a["date"] < recent:
+            if a.get("source") != "strava" or metrics.category(a) not in ("swim", "lift", "cycle") or a["date"] < recent:
                 continue
             if a.get("rpe_checked") and a["date"] < fresh:
                 continue
@@ -196,6 +196,10 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
     run("withings", do_withings)
     print("coverage " + coverage(raw))
     print(metrics.dedupe_report(list(raw["activities"].values())))
+    acts = list(raw["activities"].values())
+    rides = [a for a in metrics.dedupe_activities(acts) if a["source"] == "strava" and metrics.category(a) == "cycle"]
+    print(f"rides    Strava-only rides {len(rides)}, scored by output {sum(1 for a in rides if a.get('kj') and not a.get('avg_hr'))}, "
+          f"days with ride calories added (watch off) {len(metrics.unrecorded_burn(acts, raw['days']))}")
     # Nutrition arrives by import (python -m swole.nutrition), not in this job; keep its last status.
     prev = store.get("meta", {}).get("sources", {})
     status["nutrition"] = prev.get("nutrition") or {"ok": False, "error": "not set up", "last_success": None}

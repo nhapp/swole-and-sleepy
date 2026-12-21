@@ -100,6 +100,10 @@ def normalize(a: dict) -> dict:
         "external_id": a.get("external_id") or "",
         "sets": count_sets(a.get("description")),
         "distance_m": a.get("distance") or 0,
+        # Indoor bikes (Peloton) send power but no heart rate: total work in kJ scores the ride.
+        "kj": a.get("kilojoules"),
+        "avg_watts": a.get("average_watts"),
+        "trainer": bool(a.get("trainer")),
         "avg_hr": a.get("average_heartrate"),
         "max_hr": a.get("max_heartrate"),
         "device_load": None,

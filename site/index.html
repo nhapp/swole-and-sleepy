@@ -796,7 +796,7 @@ function renderCharts() {
 
 function renderActivities() {
   const rows = DATA.derived.training.recent;
-  const method = { trimp: "HR", garmin: "Garmin", duration: "time", "swim-te": "effort", swim: "effort", rpe: "your rating" };
+  const method = { trimp: "HR", garmin: "Garmin", duration: "time", "swim-te": "effort", swim: "effort", rpe: "your rating", work: "output" };
   $("#acts").innerHTML = `<thead><tr><th>Date</th><th>Activity</th><th>Time</th><th>Distance</th><th>Avg HR</th><th>Load</th><th>Source</th></tr></thead><tbody>${
     rows.map((a) => `<tr><td>${dlabel(a.date, { weekday: "short", month: "short", day: "numeric" })}</td><td style="text-align:left">${esc(a.sport)}${a.cat === "long_run" ? ' <span class="muted" style="font-size:11px">long</span>' : ""}</td>
       <td>${hm(a.duration_s)}${a.capped ? ` <span class="muted" style="font-size:11px" title="The timer was left running; capped at 4 minutes per set">capped</span>` : ""}${a.cat === "swim" && a.moving_s && a.moving_s < a.duration_s - 60 ? ` <span class="muted" style="font-size:11px">${hm(a.moving_s)} moving</span>` : ""}</td><td>${a.distance_m ? f(dist(a.distance_m / 1000), 1) + " " + distU() : "–"}</td>
@@ -821,6 +821,7 @@ function renderAssumptions() {
       <li><b>Your rating comes first.</b> Rate a swim or lift's Perceived Exertion (1–10) in Strava and its load is rating × minutes × <code>${t.session_rpe_factor}</code>. A 70-minute masters swim rated 8 scores about ${f(70 * 8 * t.session_rpe_factor)}.</li>
       <li>Unrated swims count the whole session, rests and drills included. Wrist HR reads low in water, so Garmin's Training Effect counts as at least <code>${t.swim.min_te}</code>, and anaerobic Training Effect adds credit for sprint sets: <code>${t.swim.base_per_min} + ${t.swim.per_te_per_min} × (TE − 1) + ${t.swim.per_anaerobic_te_per_min} × anaerobic TE</code> points per minute.</li>
       <li>A lift whose timer was left running is capped at 4 minutes per logged set.</li>
+      <li>Rides with no heart rate, like Peloton via Strava, score Peloton's output: kJ × <code>${t.ride_load_per_kj}</code>, so a 500 kJ hour is about ${f(500 * t.ride_load_per_kj)}. A Strava effort rating overrides it.</li>
       <li>Lifting barely raises heart rate, so lifts score <code>${t.duration_load_per_min.lift}</code> points per minute.</li>
       <li>A run of <code>${t.long_run_minutes} min</code> or more counts as a long run.</li>
       <li>Activities on both Garmin and Strava are counted once. The Garmin copy wins when start times are within 5 minutes.</li>
@@ -835,7 +836,7 @@ function renderAssumptions() {
     <div class="card"><h3>Nutrition</h3><ul>
       <li>Targets: <code>${f(CFG.nutrition.base_targets.kcal)} kcal</code>, <code>${CFG.nutrition.base_targets.protein_g} g</code> protein, <code>${CFG.nutrition.base_targets.carbs_g} g</code> carbs, <code>${CFG.nutrition.base_targets.fat_g} g</code> fat.</li>
       <li>Protein stays fixed. Calories and carbs flex by day type (rest ${signed(CFG.nutrition.day_type_adjust.rest.kcal, 0)} kcal, long run ${signed(CFG.nutrition.day_type_adjust.long_run.kcal, 0)} kcal). With two sessions in a day, the bigger adjustment applies.</li>
-      <li>Calorie balance is MyFitnessPal intake minus Garmin's total burn, never MFP's own exercise calories, so workouts aren't counted twice. It's an estimate, so it's checked against the scale trend.</li>
+      <li>Calorie balance is MyFitnessPal intake minus Garmin's total burn, never MFP's own exercise calories, so workouts aren't counted twice. A Peloton ride done with the watch off adds its output (kJ ≈ kcal) to that day's burn; with the watch on, Garmin already counted it. It's an estimate, so it's checked against the scale trend.</li>
       <li>Weekly averages need at least <code>${CFG.nutrition.min_logged_days_of_7}</code> logged days out of 7.</li></ul></div>`;
 }
 

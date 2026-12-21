@@ -111,7 +111,9 @@
       "per_anaerobic_te_per_min": 0.25
     },
     "session_rpe_factor": 0.36,
-    "_rpe_note": "Swims and lifts you rate in Strava (Perceived Exertion 1-10) score rating x minutes x session_rpe_factor, which puts a 60-minute RPE 7 session at about 150, like a hard hour's run."
+    "_rpe_note": "Swims and lifts you rate in Strava (Perceived Exertion 1-10) score rating x minutes x session_rpe_factor, which puts a 60-minute RPE 7 session at about 150, like a hard hour's run.",
+    "ride_load_per_kj": 0.2,
+    "_ride_note": "Rides with no heart rate (Peloton via Strava) score kJ of work x ride_load_per_kj, so a 500 kJ hour is ~100, like a steady hour's run. A Strava effort rating overrides it."
   },
   "body": {
     "trend_alpha": 0.1,

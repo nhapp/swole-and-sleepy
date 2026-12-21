@@ -400,6 +400,12 @@ def activity_load(a: dict, hr_max: float, rest_hr: float, cfg_or_sex, cat: str =
                     + sw.get("per_anaerobic_te_per_min", 0.25) * ana)
             return mins * rate, "swim-te" if a.get("aerobic_te") else "swim"
         return by_duration, "duration"
+    if not a.get("avg_hr"):
+        # No heart rate (e.g. a Peloton ride via Strava): your Strava rating, else the work done.
+        if a.get("rpe"):
+            return mins * float(a["rpe"]) * tc.get("session_rpe_factor", 0.36), "rpe"
+        if cat == "cycle" and a.get("kj"):
+            return float(a["kj"]) * tc.get("ride_load_per_kj", 0.2), "work"
     if a.get("avg_hr") and hr_max > rest_hr:
         hrr = _clamp((a["avg_hr"] - rest_hr) / (hr_max - rest_hr), 0, 1)
         kexp = 1.92 if sex == "male" else 1.67
@@ -654,7 +660,33 @@ def targets_for(types: list[str], cfg: dict) -> dict:
     return base
 
 
-def nutrition(food: dict, days: dict, types_by_day: dict, cfg: dict, today: date) -> dict:
+def unrecorded_burn(acts: list[dict], days: dict) -> dict[str, float]:
+    """kcal from Strava-only rides done with the watch off the wrist, so Garmin's daily burn missed them.
+
+    A ride's kJ of work is close to its kcal burned (cycling's ~22% efficiency cancels the kJ->kcal
+    conversion). When heart-rate samples cover half the ride or more, Garmin already counted it.
+    """
+    out: dict[str, float] = {}
+    for a in dedupe_activities(acts):
+        if a["source"] == "garmin" or not a.get("kj") or category(a) != "cycle":
+            continue
+        d = date.fromisoformat(a["date"])
+        segs = _merged_wear(days, [d - timedelta(days=1), d, d + timedelta(days=1)]) or \
+            _merged_wear(days, [d - timedelta(days=1), d])
+        if segs is None:
+            continue  # no wear data for that day: can't tell, so don't guess
+        start = int(datetime.fromisoformat(a["start_utc"]).timestamp() * 1000)
+        end = start + int((a.get("elapsed_s") or a.get("duration_s") or 0) * 1000)
+        if end <= start:
+            continue
+        covered = sum(max(0, min(b, end) - max(s, start)) for s, b in segs)
+        if covered / (end - start) < 0.5:
+            out[a["date"]] = out.get(a["date"], 0) + float(a["kj"])
+    return out
+
+
+def nutrition(food: dict, days: dict, types_by_day: dict, cfg: dict, today: date,
+              extra_burn: dict | None = None) -> dict:
     nc = cfg["nutrition"]
     series = []
     for dt in _daterange(today - timedelta(days=SERIES_DAYS - 1), today):
@@ -662,7 +694,10 @@ def nutrition(food: dict, days: dict, types_by_day: dict, cfg: dict, today: date
         f = food.get(ds, {})
         types = types_by_day.get(ds, [])
         tgt = targets_for(types, cfg)
+        extra = (extra_burn or {}).get(ds, 0)
         kcal_out = days.get(ds, {}).get("kcal_total")
+        if kcal_out is not None and extra:
+            kcal_out = round(kcal_out + extra)
         complete = dt < today
         logged = f.get("kcal") is not None
         series.append({
@@ -670,6 +705,7 @@ def nutrition(food: dict, days: dict, types_by_day: dict, cfg: dict, today: date
             "kcal": f.get("kcal"), "protein_g": f.get("protein_g"), "carbs_g": f.get("carbs_g"), "fat_g": f.get("fat_g"),
             "t_kcal": tgt["kcal"], "t_protein_g": tgt["protein_g"], "t_carbs_g": tgt["carbs_g"], "t_fat_g": tgt["fat_g"],
             "kcal_out": kcal_out,
+            "kcal_out_added": round(extra) if extra else None,
             # Intake minus Garmin's total burn (BMR + active). An estimate: both sides carry error.
             "balance": round(f["kcal"] - kcal_out) if logged and kcal_out and complete else None,
             "complete": complete,
@@ -741,7 +777,8 @@ def compute(raw: dict, cfg: dict, today: date) -> dict:
     rec = recovery(days, cfg, today)
     tr = training(list(raw.get("activities", {}).values()), days, cfg, today)
     bd = body(list(raw.get("body", {}).values()), cfg, today)
-    nu = nutrition(raw.get("nutrition", {}), days, tr["day_types"], cfg, today)
+    nu = nutrition(raw.get("nutrition", {}), days, tr["day_types"], cfg, today,
+                   extra_burn=unrecorded_burn(list(raw.get("activities", {}).values()), days))
 
     # Reality check: does the logged calorie balance match what the scale trend says?
     implied = nu["today"]["implied_lb_wk"]

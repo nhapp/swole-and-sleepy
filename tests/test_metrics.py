@@ -493,3 +493,29 @@ def test_brief_source_outage_does_not_fail_the_run(monkeypatch=None):
     finally:
         run.TOKENS_PATH, run.DATA_PATH, run.STATUS_PATH, run.garmin.connect, sys.argv = paths
         shutil.rmtree(tmp)
+
+
+def _peloton(day=TODAY, start="15:04", kj=493.3):
+    return {"id": "strava:21421584938", "source": "strava", "date": day.isoformat(),
+            "start_utc": f"{day.isoformat()}T{start}:00+00:00", "sport": "Ride", "name": "60 min Power Zone Ride",
+            "duration_s": 3600, "elapsed_s": 3600, "distance_m": 29648, "avg_hr": None, "kj": kj, "trainer": True,
+            "external_id": ""}
+
+
+def test_peloton_ride_scored_by_work_or_rating():
+    r = metrics.training([_peloton()], {}, CFG, TODAY)["recent"][0]
+    assert r["cat"] == "cycle" and r["load_method"] == "work" and r["load"] == round(493.3 * 0.2, 1)
+    rated = metrics.training([dict(_peloton(), rpe=7)], {}, CFG, TODAY)["recent"][0]
+    assert rated["load_method"] == "rpe" and round(rated["load"]) == round(60 * 7 * 0.36)
+
+
+def test_ride_calories_added_only_when_watch_was_off():
+    from datetime import datetime, timezone
+    ride = _peloton()
+    t0 = int(datetime.fromisoformat(ride["start_utc"]).timestamp() * 1000)
+    day, prev = TODAY.isoformat(), (TODAY - timedelta(days=1)).isoformat()
+    off = {prev: {"wear": []}, day: {"wear": [[t0 - 7_200_000, t0 - 600_000]], "kcal_total": 2400}}
+    on = {prev: {"wear": []}, day: {"wear": [[t0 - 7_200_000, t0 + 3_600_000]], "kcal_total": 2400}}
+    assert metrics.unrecorded_burn([ride], off) == {day: 493.3}
+    assert metrics.unrecorded_burn([ride], on) == {}
+    assert metrics.unrecorded_burn([ride], {}) == {}  # no wear data: don't guess

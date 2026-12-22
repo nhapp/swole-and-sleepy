@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  issues: write   # one-time notices, e.g. Strava's API moving host (GitHub emails you about new issues)
 
 concurrency:
   # Two overlapping runs could each rotate a Withings/Strava refresh token and one would be lost.
@@ -55,6 +56,7 @@ jobs:
         env:
           SWOLE_PASSPHRASE: ${{ secrets.SWOLE_PASSPHRASE }}
           GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
+          SWOLE_NOTICE_FILE: ${{ runner.temp }}/notices.jsonl
         run: python -m swole.run
         continue-on-error: true
 
@@ -73,6 +75,18 @@ jobs:
             git pull --rebase -X theirs -q origin main
             git push
           fi
+
+      - name: File one-time notices as GitHub issues
+        if: ${{ always() && !inputs.probe }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="${{ runner.temp }}/notices.jsonl"
+          [ -s "$f" ] || exit 0
+          while IFS= read -r line; do
+            gh api "repos/${{ github.repository }}/issues" \
+              -f title="$(jq -r .title <<<"$line")" -f body="$(jq -r .body <<<"$line")" --silent
+          done < "$f"
 
       - name: Fail the run if a source failed (GitHub emails you)
         if: steps.run.outcome == 'failure'

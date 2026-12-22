@@ -8,7 +8,13 @@ import requests
 
 AUTHORIZE_URL = "https://www.strava.com/oauth/authorize"
 TOKEN_URL = "https://www.strava.com/oauth/token"
-API = "https://www.strava.com/api/v3"
+# Strava is moving its API to a new host "in early 2027" (date not yet confirmed; announced Dec 2026).
+# Each sync tries the new host first and uses it once it answers; until then, and if it ever stops
+# answering, the current host. Sign-in (OAuth) stays on www.strava.com.
+OLD_API = "https://www.strava.com/api/v3"
+NEW_HOST = "https://v3.api.strava.com"
+NEW_API_CANDIDATES = (NEW_HOST, f"{NEW_HOST}/api/v3")  # Strava hasn't said whether the /api/v3 path stays
+API = OLD_API
 SCOPE = "read,activity:read_all"
 
 
@@ -47,6 +53,29 @@ def ensure_fresh(tok: dict) -> dict:
         )
     )
     return tok
+
+
+def _answers(base: str, tok: dict, get=requests.get) -> bool:
+    """True when base serves this athlete's profile, i.e. the API really is live there."""
+    try:
+        r = get(f"{base}/athlete", headers={"Authorization": f"Bearer {tok['access_token']}"}, timeout=10)
+        return r.status_code == 200 and isinstance(r.json(), dict) and "id" in r.json()
+    except (requests.RequestException, ValueError):
+        return False
+
+
+def pick_api(tok: dict, get=requests.get) -> str:
+    """Point API at the new host if it is live, else the current one. Returns the base in use.
+    Remembers in tok when the new host first worked (tok["new_api_since"]) so the run can say so once."""
+    global API
+    for base in NEW_API_CANDIDATES:
+        if _answers(base, tok, get):
+            API = base
+            if not tok.get("new_api_since"):
+                tok["new_api_since"] = datetime.now(timezone.utc).isoformat(timespec="minutes")
+            return API
+    API = OLD_API
+    return API
 
 
 def fetch_activities(tok: dict, since: datetime) -> list[dict]:

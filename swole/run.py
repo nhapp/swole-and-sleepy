@@ -161,6 +161,13 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
         
     def do_strava():
         strava.ensure_fresh(tokens["strava"])
+        first_seen = tokens["strava"].get("new_api_since")
+        base = strava.pick_api(tokens["strava"])
+        print(f"strava   API base {base}" + ("" if base == strava.OLD_API else f" (new host, live since {tokens['strava']['new_api_since']})"))
+        if base != strava.OLD_API and not first_seen:
+            _notice("Strava's new API host is live",
+                    f"This sync reached Strava at {base} and switched to it automatically. "
+                    f"The old host ({strava.OLD_API}) is no longer used. Nothing to do unless Strava syncs start failing.")
         start = _window("activities", raw, cfg, today, "strava")
         # Records saved before Strava's origin tag was kept need one full re-pull to get it.
         if any(a.get("source") == "strava" and "kj" not in a for a in raw["activities"].values()):
@@ -206,6 +213,15 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
     if garmin_food[0]:
         status["nutrition"] = {"ok": True, "error": None, "last_success": now, "via": "garmin"}
     return status
+
+
+def _notice(title: str, body: str) -> None:
+    """Hand a one-time note to the workflow, which files it as a GitHub issue (GitHub emails the owner)."""
+    print(f"NOTICE   {title}")
+    path = os.environ.get("SWOLE_NOTICE_FILE")
+    if path:
+        with open(path, "a") as f:
+            f.write(json.dumps({"title": title, "body": body}) + "\n")
 
 
 def build(store: dict, cfg: dict, status: dict, today) -> dict:

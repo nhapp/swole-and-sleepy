@@ -519,3 +519,47 @@ def test_ride_calories_added_only_when_watch_was_off():
     assert metrics.unrecorded_burn([ride], off) == {day: 493.3}
     assert metrics.unrecorded_burn([ride], on) == {}
     assert metrics.unrecorded_burn([ride], {}) == {}  # no wear data: don't guess
+
+
+# --- Strava API host move -------------------------------------------------------------------
+
+class _Resp:
+    def __init__(self, code, body):
+        self.status_code, self._body = code, body
+
+    def json(self):
+        return self._body
+
+
+def test_strava_stays_on_old_host_until_new_one_answers():
+    from swole import strava
+    import requests
+
+    def down(url, **kw):
+        raise requests.ConnectionError("no such host")
+
+    tok = {"access_token": "x"}
+    assert strava.pick_api(tok, get=down) == strava.OLD_API
+    assert strava.API == strava.OLD_API and "new_api_since" not in tok
+    # Host up but not serving the API yet (e.g. a placeholder page) also stays put.
+    assert strava.pick_api(tok, get=lambda u, **kw: _Resp(404, {"message": "Not Found"})) == strava.OLD_API
+
+
+def test_strava_switches_to_new_host_and_remembers_when():
+    from swole import strava
+
+    seen = []
+
+    def live_with_path(url, **kw):
+        seen.append(url)
+        return _Resp(200, {"id": 1}) if url == f"{strava.NEW_HOST}/api/v3/athlete" else _Resp(404, {})
+
+    tok = {"access_token": "x"}
+    assert strava.pick_api(tok, get=live_with_path) == f"{strava.NEW_HOST}/api/v3"
+    assert strava.API == f"{strava.NEW_HOST}/api/v3"
+    since = tok["new_api_since"]
+    strava.pick_api(tok, get=live_with_path)
+    assert tok["new_api_since"] == since  # first-seen time is kept
+    # If the new host later stops answering, fall back to the old one.
+    assert strava.pick_api(tok, get=lambda u, **kw: _Resp(503, {})) == strava.OLD_API
+    strava.API = strava.OLD_API

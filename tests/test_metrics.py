@@ -563,3 +563,14 @@ def test_strava_switches_to_new_host_and_remembers_when():
     # If the new host later stops answering, fall back to the old one.
     assert strava.pick_api(tok, get=lambda u, **kw: _Resp(503, {})) == strava.OLD_API
     strava.API = strava.OLD_API
+
+
+def test_body_outliers_flags_a_bad_weigh_in():
+    from datetime import date
+    from swole import metrics
+    today = date(2026, 12, 23)
+    ms = [{"date": f"2026-12-{d:02d}", "ts": d, "weight_kg": 75.0 + 0.1 * (d % 3)} for d in range(5, 23)]
+    ms.append({"date": "2026-12-17", "ts": 99, "weight_kg": 82.0})
+    off = metrics.body_outliers(ms, today)
+    assert [m["ts"] for m in off] == [99]
+    assert "2026-12-17 (1 of 2 that day)" in metrics.body_outlier_report(ms, today)

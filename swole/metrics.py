@@ -548,6 +548,36 @@ def _slope_per_day(points: list[tuple[int, float]]):
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den if den else None
 
 
+def body_outliers(measures: list[dict], today: date, days: int = 45, tol: float = 0.03) -> list[dict]:
+    """Weigh-ins in the last `days` that sit more than `tol` (3%) off the median of the other
+    weigh-ins within a week either side. Returns the readings (for logs, use dates only)."""
+    w = [m for m in measures if "weight_kg" in m]
+    lo = (today - timedelta(days=days)).isoformat()
+    out = []
+    for m in w:
+        if m["date"] < lo:
+            continue
+        near = sorted(o["weight_kg"] for o in w
+                      if o is not m and abs((_d(o["date"]) - _d(m["date"])).days) <= 7)
+        if len(near) >= 3:
+            med = near[len(near) // 2] if len(near) % 2 else (near[len(near) // 2 - 1] + near[len(near) // 2]) / 2
+            if abs(m["weight_kg"] - med) / med > tol:
+                out.append(m)
+    return out
+
+
+def body_outlier_report(measures: list[dict], today: date) -> str:
+    off = body_outliers(measures, today)
+    if not off:
+        return "no weigh-ins in the last 45 days look out of line (all within 3% of their neighbours)"
+    by_day = {}
+    for m in off:
+        by_day[m["date"]] = by_day.get(m["date"], 0) + 1
+    total = {d: sum(1 for m in measures if m.get("date") == d and "weight_kg" in m) for d in by_day}
+    return "weigh-ins more than 3% off their neighbours: " + ", ".join(
+        f"{d} ({n} of {total[d]} that day)" for d, n in sorted(by_day.items()))
+
+
 def body(measures: list[dict], cfg: dict, today: date) -> dict:
     bc = cfg["body"]
     alpha = bc["trend_alpha"]

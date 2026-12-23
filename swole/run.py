@@ -189,10 +189,25 @@ def pull(tokens: dict, store: dict, cfg: dict, today, tz) -> dict:
 
     def do_withings():
         withings.ensure_fresh(tokens["withings"])
-        since = datetime.combine(_window("body", raw, cfg, today), datetime.min.time(), tz)
+        start = _window("body", raw, cfg, today)
+        if "withings" in os.environ.get("SWOLE_REFETCH", ""):
+            start = today - timedelta(days=cfg["fetch"]["backfill_days"])
+            print(f"withings full re-pull from {start}")
+        since = datetime.combine(start, datetime.min.time(), tz)
         fetched = withings.fetch_measures(tokens["withings"], since, tz)
+        # Withings is the record: inside the window pulled, keep exactly what it returns, so a reading
+        # deleted or corrected in the Withings app is dropped or replaced here too.
+        ids = {m["id"] for m in fetched}
+        raw_body_dates = {k: m.get("date") for k, m in raw["body"].items()}
+        gone = [k for k, m in raw["body"].items() if m["ts"] >= since.timestamp() and k not in ids]
+        for k in gone:
+            del raw["body"][k]
+        if gone:
+            print(f"withings dropped {len(gone)} readings no longer in Withings: "
+                  + ", ".join(sorted({m_date for m_date in (raw_body_dates.get(k) for k in gone) if m_date})))
         for m in fetched:
             raw["body"][m["id"]] = m
+        print("withings " + metrics.body_outlier_report(list(raw["body"].values()), today))
         weighed = [m for m in raw["body"].values() if "weight_kg" in m]
         if weighed:
             last = datetime.fromtimestamp(max(m["ts"] for m in weighed), tz)

@@ -15,6 +15,10 @@ on:
         description: "Only print the field names Garmin returns (no data values, nothing saved)"
         type: boolean
         default: false
+      refetch:
+        description: "Re-pull full history for these sources (e.g. withings), replacing what is stored"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -57,6 +61,7 @@ jobs:
           SWOLE_PASSPHRASE: ${{ secrets.SWOLE_PASSPHRASE }}
           GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
           SWOLE_NOTICE_FILE: ${{ runner.temp }}/notices.jsonl
+          SWOLE_REFETCH: ${{ inputs.refetch }}
         run: python -m swole.run
         continue-on-error: true
 
